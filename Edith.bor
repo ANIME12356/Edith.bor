@@ -1,0 +1,59 @@
+É pra 
+package main
+
+import (
+        "encoding/json"
+        "fmt"
+        "github.com/bwmarrin/discordgo"
+        "github.com/go-resty/resty/v2"
+        "os"
+        "os/signal"
+        "syscall"
+)
+
+// Estruturas para ler o JSON da Groq
+type GroqResponse struct {
+        Choices []struct {
+                Message struct {
+                        Content string `json:"content"`
+                } `json:"message"`
+        } `json:"choices"`
+}
+
+func main() {
+        discordToken := "MTUxOTkyMjAyMTM2OTI0OTgyMw.G5DZ1a.E4vOgDfn-pisJf5yQ5QNakroaVgxwbfLJ8rKYY"
+        groqKey := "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"
+
+        dg, _ := discordgo.New("Bot " + discordToken)
+        client := resty.New()
+
+        dg.AddHandler(func(s *discordgo.Session, m *discordgo.MessageCreate) {
+                if m.Author.ID == s.State.User.ID { return }
+
+                resp, _ := client.R().
+                        SetHeader("Authorization", "Bearer "+groqKey).
+                        SetBody(map[string]interface{}{
+                                "model": "llama-3.1-8b-instant",
+                                "messages": []map[string]string{
+                                        {"role": "user", "content": m.Content},
+                                },
+                        }).
+                        Post("https://api.groq.com/openai/v1/chat/completions")
+
+                if resp.IsSuccess() {
+                        var result GroqResponse
+                        json.Unmarshal(resp.Body(), &result)
+                        if len(result.Choices) > 0 {
+                                s.ChannelMessageSend(m.ChannelID, result.Choices[0].Message.Content)
+                        }
+                }
+        })
+
+        dg.Identify.Intents = discordgo.IntentsGuildMessages | discordgo.IntentsMessageContent
+        dg.Open()
+        fmt.Println("Bot online!")
+        sc := make(chan os.Signal, 1)
+        signal.Notify(sc, syscall.SIGINT, syscall.SIGTERM, os.Interrupt)
+        <-sc
+        dg.Close()
+}
